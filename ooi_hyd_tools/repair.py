@@ -173,6 +173,12 @@ class MseedRepair:
             return None
         nominal = self._nominal_start(url)
 
+        # a few files carry a corrupt header rate (7.5e28 Hz on five 1.5 s files, 2018-2021)
+        rates = {tr.stats.sampling_rate for tr in st}
+        if not all(1_000 <= r <= 1_000_000 for r in rates):
+            logger.warning(f"ISSUE {url}: implausible sample rate {sorted(rates)} Hz in the header; skipped")
+            return obs.Stream()
+
         sr = st[0].stats.sampling_rate
         expected = round(NOMINAL_SECONDS * sr)  # samples in a full 5 minutes
         tol = round(COUNT_THRESHOLD * sr)  # slack on the count, not on the timestamps

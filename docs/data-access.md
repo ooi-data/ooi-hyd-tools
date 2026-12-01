@@ -18,6 +18,10 @@ Each `.nc` records the calibration it was built with in `calibration_*` global a
 `calibration_file` names the cal for that day, and `calibration_placeholder` is present only
 when a stand-in cal was used. Products made before October 2026 do not carry them.
 
+From v1.12 every `.nc` has all 1,440 minutes, NaN where there's no audio. On the few days
+recorded partly at another sample rate, that audio is resampled to 64 kHz for the spectrogram
+and the `resampled` attribute says so; bands above a lower rate's Nyquist are NaN.
+
 
 ```bash
 aws s3 sync s3://ooi-hmb-data/flac/2024/HYDBBA105/2024_11_03/ ./local_dir/

@@ -127,6 +127,10 @@ def run_obs_viz(refdes: str, date_str: str, obs_run_type: str):
             data_dict[span] = st
 
     for span, st in data_dict.items():
+        # seismometer, accelerometer and pressure channels at 1 Hz and up; some stations also
+        # return 0.1 Hz (U-band) state-of-health channels, which round to 0 Hz below and blank
+        # the whole plot
+        st = st.select(channel="[BHLM][HND]?")
         for tr in st:
             tr.stats.sampling_rate = round(
                 tr.stats.sampling_rate

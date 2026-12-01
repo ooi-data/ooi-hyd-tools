@@ -1,6 +1,10 @@
 from pbp.meta_gen.gen_iclisten import IcListenMetadataGenerator
 from datetime import datetime, timedelta, timezone
+import math
+import tempfile
+import soundfile as sf
 import xarray as xr
+from scipy.signal import resample_poly
 import polars as pl
 import matplotlib.pyplot as plt
 
@@ -35,6 +39,9 @@ DB_RANGE = (45, 120)
 # cal files (cals/) and netCDF attribute yamls (attributes/); the repo's copy by default
 META_DIR = Path("./metadata")
 
+# pbp gets every FLAC at this rate, see stage_at_rate
+NOMINAL_RATE = 64_000
+
 
 
 @task
@@ -63,11 +70,62 @@ def spectrogram_day(
     meta_dir = Path(meta_dir)
     json_dir = Path(json_dir or meta_dir / "json")
 
-    gen_metadata(start_date, flac_dir, hyd_refdes, json_dir)
+    with tempfile.TemporaryDirectory() as stage:  # pbp reads the staged copies while processing
+        resampled = stage_at_rate(flac_dir, Path(stage))
+        gen_metadata(start_date, stage if resampled else flac_dir, hyd_refdes, json_dir)
+        return gen_hybrid_millidecade_spectrogram(
+            start_date, hyd_refdes, apply_cals, freq_lims, meta_dir, json_dir, Path(download_dir),
+            Path(out_dir), resampled,
+        )  # fmt: skip
 
-    return gen_hybrid_millidecade_spectrogram(
-        start_date, hyd_refdes, apply_cals, freq_lims, meta_dir, json_dir, Path(download_dir), Path(out_dir)
+
+def stage_at_rate(flac_dir, stage_dir, rate=NOMINAL_RATE):
+    """pbp takes one sample rate per day from the first minute it reads and leaves minutes at
+    any other rate off the time axis. So FLAC at another rate get a copy resampled to `rate` in
+    stage_dir, the rest a symlink; the FLAC themselves keep their native rate. Returns
+    [(start, seconds, native rate)] per resampled file, or [] when the day is all at `rate`."""
+    files = sorted(Path(flac_dir).glob("*.flac"))
+    rates = {p: sf.info(str(p)).samplerate for p in files}
+    if all(r == rate for r in rates.values()):
+        return []
+    select_logger().warning(
+        f"ISSUE {flac_dir}: sample rates {sorted(set(rates.values()))}; resampling "
+        f"{sum(r != rate for r in rates.values())} FLAC to {rate} Hz for the spectrogram"
     )
+    resampled = []
+    for p in files:
+        if rates[p] == rate:
+            (stage_dir / p.name).symlink_to(p.resolve())
+            continue
+        x, fs = sf.read(str(p))
+        g = math.gcd(rate, fs)
+        # clipped: filter overshoot past full scale would wrap in the int conversion
+        y = resample_poly(x, rate // g, fs // g).clip(-1, 1 - 2**-23)
+        sf.write(str(stage_dir / p.name), y, rate, subtype="PCM_24")
+        start = datetime.strptime("_".join(p.stem.split("_")[-2:]), "%Y%m%d_%H%M%S")  # pbp's name
+        resampled.append((start, len(x) / fs, fs))
+    return resampled
+
+
+def fill_day(ds, day, resampled):
+    """Every minute of the day on the time axis, NaN where there's no audio, and NaN above the
+    native Nyquist in minutes from FLAC recorded below NOMINAL_RATE, which have nothing there."""
+    grid = xr.date_range(day, periods=1440, freq="min")
+    ds = ds.reindex(time=grid, fill_value={"effort": ds.effort.dtype.type(0, "ns")})
+    for start, seconds, fs in resampled:
+        if fs < NOMINAL_RATE:
+            # minutes this file's audio touches; slice ends are inclusive
+            mins = ds.time.sel(time=slice(start.replace(second=0), start + timedelta(seconds=seconds - 1e-3)))
+            ds["psd"] = ds.psd.where(~(ds.time.isin(mins) & (ds.frequency > fs / 2)))
+    if resampled:
+        by_rate = {}
+        for _, _, fs in resampled:
+            by_rate[fs] = by_rate.get(fs, 0) + 1
+        ds.attrs["resampled"] = "; ".join(
+            f"{n} FLAC at {fs} Hz resampled to {NOMINAL_RATE}" + (f", NaN above {fs // 2} Hz" if fs < NOMINAL_RATE else "")
+            for fs, n in sorted(by_rate.items())
+        )  # fmt: skip
+    return ds
 
 
 def gen_metadata(start_date, flac_dir, hyd_refdes, json_dir):
@@ -190,7 +248,7 @@ def cal_provenance(cal_path):
 
 
 def gen_hybrid_millidecade_spectrogram(
-    start_date, hyd_refdes, apply_cals, freq_lims, meta_dir, json_dir, download_dir, output_dir
+    start_date, hyd_refdes, apply_cals, freq_lims, meta_dir, json_dir, download_dir, output_dir, resampled=()
 ):
     logger = select_logger()
     instrument = hyd_refdes[-9:]
@@ -249,6 +307,7 @@ def gen_hybrid_millidecade_spectrogram(
     ds.attrs["geospatial_bounds"] = f"POINT ({lat} {lon})"
     ds.attrs["platform"] = hyd_refdes
     ds.attrs.update(cal_attrs)
+    ds = fill_day(ds, datetime.strptime(start_date, "%Y%m%d"), resampled)
     ds.to_netcdf(nc_filename, engine="h5netcdf")
 
     plot_dataset_summary(
