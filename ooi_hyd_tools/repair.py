@@ -42,8 +42,7 @@ RETRY_WAIT = 5  # seconds, doubled each attempt
 FILENAME_START = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z?\.mseed$")
 
 # each instrument's station code in CI filenames (OO-HYEA1--YDH-...). An instrument's folder
-# can hold other files: HYDBBA105's has other instruments' files on 2023-08-31 and 09-05, and a
-# second stream with location code T1 (OO-HYEA1-T1-YDH) from 2023-08-29 to 10-10.
+# can hold other instruments' files, or a second stream under another location code.
 STATION = {
     "HYDBBA102": "HYVM1",
     "HYDBBA103": "HYVM2",
@@ -173,7 +172,7 @@ class MseedRepair:
             return None
         nominal = self._nominal_start(url)
 
-        # a few files carry a corrupt header rate (7.5e28 Hz on five 1.5 s files, 2018-2021)
+        # a corrupt header can carry an absurd rate
         rates = {tr.stats.sampling_rate for tr in st}
         if not all(1_000 <= r <= 1_000_000 for r in rates):
             logger.warning(f"ISSUE {url}: implausible sample rate {sorted(rates)} Hz in the header; skipped")
@@ -270,7 +269,7 @@ class MseedRepair:
 
     def _degenerate_labels(self, st, sr, samples):
         """True when the trace labels span much less time than the audio they hold - every
-        packet carries one timestamp (all instruments, 2023-06-07 to 2023-10-05)."""
+        packet carries one timestamp."""
         span = max(tr.stats.starttime + tr.stats.npts / sr for tr in st) - min(tr.stats.starttime for tr in st)
         return span < LABEL_SPAN_FRACTION * samples / sr
 
