@@ -75,7 +75,7 @@ def check_range(refdes, start, end=None, flac_root="./data/flac", layout="pbp", 
     "--flac-root",
     default="./data/flac",
     show_default=True,
-    help="Local folder or S3 prefix, e.g. ~/hydbb_flac or s3://ooi-hmb-data/flac.",
+    help="FLAC root, e.g. ~/hydbb_flac.",
 )
 @click.option(
     "--flac-layout",

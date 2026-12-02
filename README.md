@@ -24,8 +24,8 @@ Longer notes live in [`docs/`](docs/):
 - [**24-bit-counts.md**](docs/24-bit-counts.md) - how a sample travels from pascals to counts
   to volts and back, why 24-bit counts needed a left shift, and where the +128.9 dB
   calibration offset came from.
-- [**data-access.md**](docs/data-access.md) - S3 layout, how to read the FLAC, timing caveats
-  and the per-day manifest. Written for external users; safe to hand out.
+- [**data-access.md**](docs/data-access.md) - S3 layout of the live FLAC feed, how to read it, timing
+  and coverage. Written for external users; safe to hand out.
 - [**upstream-repair.md**](docs/upstream-repair.md) - what applying the jitter and gap repair at
   ingest, in the OOI ORB driver that writes the mseed, would take.
 - [**production_mseed_to_flac_conversion.md**](docs/production_mseed_to_flac_conversion.md) -
@@ -65,7 +65,7 @@ Typical calls; `<command> --help` lists every option.
 ```bash
 # archive -> FLAC (./data/flac) and spectrograms (./output); run from the repo root
 acoustic-pipeline --hyd-refdes CE04OSBP-LJ01C-11-HYDBBA105 --start-date 2025/02/20 --end-date 2025/03/15
-#   --flag audio|spectrogram|all|low_freq|obs (default all)   --s3-sync spectrogram|all
+#   --flag audio|spectrogram|all|low_freq|obs (default all)   --s3-sync (.nc and .png)
 #   --runner prefect (dispatch to ECS)   --mseed-root DIR  --flac-root DIR  --flac-layout ooi
 
 # days in a range that need a re-run
@@ -143,8 +143,7 @@ acoustic-pipeline --hyd-refdes CE02SHBP-LJ01D-11-HYDBBA106 --start-date 2024/11/
   14:45:31.167. The manifest sits in the day folder and lists addenda as `addendum/<name>`.
   pbp can't read these names or the split; `day-rollup` builds spectrograms from this layout.
 - **Restrictions:** `--mseed-root` and `--flac-root` need `--runner local`, and `--mseed-root`
-  feeds only `audio` and `all`. `--flac-layout ooi` needs `--flag audio` and is refused with
-  `--s3-sync all`.
+  feeds only `audio` and `all`. `--flac-layout ooi` needs `--flag audio`.
 
 ### Run logs and checks
 
@@ -158,8 +157,7 @@ and exits nonzero listing the days to re-run. `check-flac` runs the same check o
 day with mseed is flagged when it has no manifest (the run failed or was killed), when its
 manifest counted a different number of mseed than are there now (late addenda), or when the
 FLAC on disk, `addendum/` included, don't match the manifest. It reads only listings and
-manifests. `--flac-root s3://ooi-hmb-data/flac` checks the S3 delivery; `--flac-layout ooi` a
-server-layout tree.
+manifests. `--flac-layout ooi` checks a server-layout tree.
 
 # How the repair works
 
@@ -349,9 +347,17 @@ Orcasound and other near-real-time users, until CI produces FLAC itself.
   addenda. After a restart it skips 5-min windows already on S3.
 - **Retention:** 30 days, by a lifecycle rule on the bucket's `flac/` prefix; the service only
   uploads.
-- **Deploy:** `feed/` holds a slim image (no pbp or Prefect), run as one ECS service. Logs go to
-  CloudWatch: a `poll N:` line each poll, `wrote` per FLAC, and `ISSUE poll failed` or
-  `unreadable` when the feed itself has a problem.
+- **Deploy:** `feed/` holds a slim image (no pbp or Prefect), pushed to
+  `public.ecr.aws/p0l4c7i2/ooi-hyd-feed:latest` and run as service `flac-feed-hydbba106` on
+  Fargate Spot in cluster `ooi-hyd-feed` (us-west-2), with an upload-only role on `flac/`. To
+  ship a change, push the image, then
+  `aws ecs update-service --cluster ooi-hyd-feed --service flac-feed-hydbba106 --force-new-deployment`.
+- **Logs:** CloudWatch `/ecs/ooi-hyd-feed`, kept 90 days: a `poll N:` line each poll, `wrote` per
+  FLAC, and `ISSUE poll failed` or `unreadable` when the feed itself has a problem.
+  `aws logs filter-log-events --log-group-name /ecs/ooi-hyd-feed --filter-pattern '"ISSUE poll"'`
+- **Alarms** (SNS `ooi-hyd-feed-alerts`): nothing logged for 30 min (down or hung); 5+ failed
+  polls in an hour; no FLAC for 36 h (CI not delivering, or the feed failing); over 50 GB a day
+  downloaded from `flac/`.
 
 `ooi-listen` plays a hydrophone in the terminal with ffplay, reading the raw data server
 directly: the newest file, then each later one as it lands, or from `--start`. Each file is
@@ -449,9 +455,7 @@ Spectrogram days in `s3://ooi-hmb-data/hmb/` against day folders on the raw data
 | 2026 | 283 / 327 | 129 / 153 | 288 / 327 | 283 / 327 | 286 / 327 | 285 / 327 |
 | all | **33%** | **31%** | **72%** | **13%** | **76%** | **13%** |
 
-`check-flac --flac-root s3://ooi-hmb-data/flac` lists days with mseed but no FLAC on S3. A day
-can have FLAC but no `.nc` (pbp failed), so compare `hmb/` listings too.
-`acoustic-pipeline --runner prefect --s3-sync all` fills both.
+`acoustic-pipeline --runner prefect --s3-sync` fills missing days.
 
 # Broadband hydrophones
 

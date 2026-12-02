@@ -198,8 +198,8 @@ def acoustic_flow_oneday(
         if flag == "obs":
             run_obs_viz(hyd_refdes, date, obs_run_type)
 
-        if s3_sync:  # "spectrogram" (.nc + .png) or "all" (those plus flac)
-            sync_png_nc_to_s3(hyd_refdes, date, flag, scope=s3_sync, flac_root=flac_root)
+        if s3_sync:
+            sync_png_nc_to_s3(hyd_refdes, date, flag)
 
 
 if __name__ == "__main__":

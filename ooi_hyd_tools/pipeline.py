@@ -129,10 +129,8 @@ class PrefectRunner(Runner):
 )
 @click.option(
     "--s3-sync",
-    type=click.Choice(["spectrogram", "all"], case_sensitive=False),
-    default=None,
-    help="What to upload to s3. 'spectrogram' sends the .nc and .png; 'all' also sends the"
-    " flac, to flac/YYYY/INSTRUMENT/YYYY_MM_DD/. Omit to upload nothing.",
+    is_flag=True,
+    help="Upload each day's .nc and .png to S3.",
 )
 @click.option(
     "--flag",
@@ -208,11 +206,8 @@ def run_acoustic_pipeline(
         raise click.UsageError("--flac-root needs --runner local; ECS writes its own disk")
     if mseed_root and flag not in ("audio", "all"):
         raise click.UsageError("--mseed-root only feeds the broadband mseed -> flac stage")
-    if flac_layout == "ooi" and (flag != "audio" or runner != "local" or s3_sync == "all"):
-        raise click.UsageError(
-            "--flac-layout ooi needs --flag audio and --runner local, without --s3-sync all:"
-            " those read pbp-named flac"
-        )
+    if flac_layout == "ooi" and (flag != "audio" or runner != "local"):
+        raise click.UsageError("--flac-layout ooi needs --flag audio and --runner local: the spectrogram stage reads pbp-named flac")
 
     config_dict = OBS_CONFIG_DICT if flag == "obs" else HYD_CONFIG_DICT
     # ECS size per instrument (and obs run type) from config/

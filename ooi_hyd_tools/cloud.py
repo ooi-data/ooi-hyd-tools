@@ -1,26 +1,18 @@
-import concurrent.futures
 from datetime import datetime
 from pathlib import Path
 
 import fsspec
 from prefect import task
 
-from ooi_hyd_tools.utils import flac_day_dir, get_s3_kwargs, manifest_name, select_logger
+from ooi_hyd_tools.utils import get_s3_kwargs, select_logger
 
 OOI_DATA_BUCKET = "s3://ooi-hmb-data"
 OOI_VIZ_BUCKET = "s3://ooi-rca-qaqc-prod"
-FLAC_UPLOAD_WORKERS = 8  # a day is ~288 files / ~6 GB, so serial is too slow
 
 
 @task
-def sync_png_nc_to_s3(
-    hyd_refdes, date, flag, scope="spectrogram", local_dir=Path("./output"), flac_root=Path("data/flac")
-):
-    """sync products to S3.
-
-    scope="spectrogram" uploads the .nc and .png; scope="all" adds the FLAC, which lands
-    under flac/YYYY/INSTRUMENT/ mirroring where the .nc goes (hmb/YYYY/INSTRUMENT/).
-    """
+def sync_png_nc_to_s3(hyd_refdes, date, flag, local_dir=Path("./output")):
+    """upload a day's .nc and .png, or the seismometer plots. FLAC reach S3 through flac-feed."""
     logger = select_logger()
     instrument = hyd_refdes[-9:]
     day = datetime.strptime(date, "%Y/%m/%d")
@@ -45,9 +37,6 @@ def sync_png_nc_to_s3(
             logger.info(f"Uploading {png} to {s3_uri}")
             s3_fs.put(str(png), s3_uri)
 
-        if scope == "all":
-            sync_flac_to_s3(hyd_refdes, date, s3_fs, logger, flac_root)
-
     elif "obs" in flag:
         obs_png_files = local_dir.rglob("*OBS*.png")  # recursive glob for subdirs
         for fp in obs_png_files:
@@ -55,36 +44,3 @@ def sync_png_nc_to_s3(
                 s3_uri = f"{OOI_VIZ_BUCKET}/QAQC_plots/{hyd_refdes[:8]}/{fp.name}"
                 logger.info(f"Uploading {fp} to {s3_uri}")
                 s3_fs.put(str(fp), s3_uri)
-
-
-def sync_flac_to_s3(hyd_refdes, date, s3_fs, logger, flac_root):
-    """upload a day of FLAC to flac/YYYY/INSTRUMENT/YYYY_MM_DD/.
-
-    Follows the .nc layout (hmb/YYYY/INSTRUMENT/) but adds a day level: a year of one
-    instrument is ~105k files, too many to sit in a single prefix comfortably.
-    """
-    parsed = datetime.strptime(date, "%Y/%m/%d")
-    flac_dir = Path(flac_day_dir(flac_root, hyd_refdes, parsed))
-    files = sorted(flac_dir.glob("*.flac"))
-    if not files:
-        logger.warning(f"no flac to sync in {flac_dir}")
-        return
-
-    prefix = flac_day_dir(f"{OOI_DATA_BUCKET}/flac", hyd_refdes, parsed)
-    total_gb = sum(f.stat().st_size for f in files) / 1e9
-    logger.info(f"Uploading {len(files)} flac ({total_gb:.1f} GB) to {prefix}/")
-
-    def put(fp):
-        s3_fs.put(str(fp), f"{prefix}/{fp.name}")
-
-    with concurrent.futures.ThreadPoolExecutor(FLAC_UPLOAD_WORKERS) as ex:
-        list(ex.map(put, files))
-    logger.info(f"Uploaded {len(files)} flac to {prefix}/")
-
-    # last, so its presence means the day's audio is fully uploaded
-    manifest = flac_dir / manifest_name(hyd_refdes, parsed)
-    if manifest.is_file():
-        s3_fs.put(str(manifest), f"{prefix}/{manifest.name}")
-        logger.info(f"Uploaded {manifest.name}")
-    else:
-        logger.warning(f"no manifest in {flac_dir}")
