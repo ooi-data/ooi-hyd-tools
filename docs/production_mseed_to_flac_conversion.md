@@ -10,7 +10,7 @@ with no repair or mseed handling on their side.
 
 ## Install
 
-Python 3.10 or 3.11. The base install pulls only obspy, numpy, soundfile, fsspec, tqdm, loguru
+Python 3.10 or 3.11. The base install pulls only obspy, numpy, soundfile, fsspec, aiohttp, tqdm, loguru
 and click (about 250 MB, mostly obspy's own dependencies), with none of the spectrogram stack.
 
 ```

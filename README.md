@@ -13,7 +13,7 @@ and [hydrophone_downloader](https://github.com/bnestor/hydrophone_downloader).
 | [acoustic-pipeline](#acoustic-pipeline) | stages, local mirror and server layout, run logs and checks |
 | [How the repair works](#how-the-repair-works) | jitter and gap repair, file naming, bit depth |
 | [What gets written](#what-gets-written) | FLAC header tags, the per-day manifest, the cal recorded in each spectrogram |
-| [Live stream](#live-stream-to-orcasound) | delayed HLS of the broadband hydrophones for live.orcasound.net |
+| [Live FLAC feed](#live-flac-feed) | 5-min FLAC on public S3 as each mseed lands, and listening from the terminal |
 | [Hydrophone calibrations](#hydrophone-calibrations) | cal specs, where the certs come from, how one is chosen |
 | [Known issues to fix](#known-issues-to-fix) | current defects, ordered by size of error on delivered products |
 | [Archive coverage](#archive-coverage) | spectrogram days on S3 against days on the raw data server |
@@ -43,7 +43,7 @@ pip install -e ".[pipeline]"
 
 The base install (`pip install -e .`) is obspy, numpy, soundfile and a few small libraries:
 enough for
-`mseed-to-flac`, `check-flac`, `event-audio`, `ooi-stream` and `ooi-listen` on local files.
+`mseed-to-flac`, `check-flac`, `event-audio` and `ooi-listen`.
 `[pipeline]` adds pbp, Prefect, the netCDF stack and S3 access, which `acoustic-pipeline`,
 `day-rollup` and `cal-to-nc` need.
 
@@ -57,8 +57,8 @@ enough for
 | `day-rollup` | Rolls up each day of FLAC, addenda included, into a manifest, `.nc` and `.png` next to the FLAC. Rebuilds only days whose inputs changed. For a timer | `[pipeline]` |
 | `event-audio` | A time window as one repaired WAV in `./output/events`, optionally filtered and sped up for listening | base |
 | `cal-to-nc` | Builds calibration netCDF from the YAML specs, and checks the committed files still match | `[pipeline]` |
-| `ooi-stream` | Plays a hydrophone as Orcasound-style HLS, a fixed delay behind real time | base, ffmpeg; `--bucket` needs `[pipeline]` |
-| `ooi-listen` | Plays a local `ooi-stream` with the audio's UTC and Pacific time | base, ffplay |
+| `flac-feed` | Converts each new mseed on the raw data server to FLAC and uploads it to S3, in the server's layout. Runs as a service | base, `s3fs` |
+| `ooi-listen` | Plays a hydrophone from the raw data server, newest file first, with the audio's UTC and Pacific time | base, ffplay |
 
 Typical calls; `<command> --help` lists every option.
 
@@ -86,9 +86,9 @@ cal-to-nc build metadata/cal_specs/*.yaml --plot        # write the .nc plus a Q
 cal-to-nc check metadata/cal_specs/*.yaml               # CI: committed .nc still match specs
 cal-to-nc from-nc {refdes}                              # backfill a spec from existing .nc
 
-# live stream, written locally, then played back
-ooi-stream --hyd-refdes CE02SHBP-LJ01D-11-HYDBBA106 --node-name ooi_oregon_shelf --gain-db 25
-ooi-listen ooi_oregon_shelf
+# live FLAC to S3, and listening from the terminal
+flac-feed --hyd-refdes CE02SHBP-LJ01D-11-HYDBBA106 --dest s3://ooi-hmb-data/flac
+ooi-listen CE02SHBP-LJ01D-11-HYDBBA106            # --start 2026-11-12T08:00 to replay
 ```
 
 - `mseed-to-flac` and `day-rollup` give the same FLAC and spectrograms as `acoustic-pipeline`
@@ -336,26 +336,28 @@ visible after the fact:
 `--apply-cals false` it keeps the static `icListen`. Products made before October 2026 carry
 none of these attributes, and their `instrument` says SB35-ETH regardless of deployment.
 
-# Live stream to Orcasound
+# Live FLAC feed
 
-`ooi-stream` writes [orcanode](https://github.com/orcasound/orcanode)-style HLS: 10 s AAC
-segments under `<node_name>/hls/<epoch>/`, plus `latest.txt`.
+`flac-feed` publishes each 5-min mseed as FLAC once it lands on the raw data server, for
+Orcasound and other near-real-time users, until CI produces FLAC itself.
 
-- **Delay:** plays `--delay-minutes` (default 6 h) behind real time so the mseed has reached the
-  raw data server. A file still missing when its turn comes streams as silence; late addendum
-  data can't be added back into a live stream.
-- **Repair:** each 5-min file is repaired as in the pipeline and laid on a silent buffer, so
-  gaps stay gaps.
-- **Epoch:** the data time of the first slot, not wall time, so an archive built from it dates
-  the audio correctly.
-- **Levels:** counts with a fixed `--gain-db` and a soft limiter, for listening, not calibrated
-  pressure. Instruments differ by ~25 dB, so set the gain per hydrophone.
-- **Output:** `--bucket s3://audio-orcasound-net` uploads as orcanode does, with Orcasound's AWS
-  keys; without it, files stay in `./data/stream` for `ooi-listen`. `--start YYYY-MM-DDTHH:MM
-  --mseed-root DIR` replays past data at real-time pace, for testing.
+- **Layout:** the raw data server's, under `s3://ooi-hmb-data/flac/`:
+  `CE02SHBP/LJ01D/HYDBBA106/YYYY/MM/DD/[addendum/]OO-HYEA2--YDH-<start>.flac`. A reader
+  switches between this and `https://rawdata.oceanobservatories.org/files` by its root URL.
+- **Conversion:** `mseed_to_flac.convert_file`, so names and contents match `mseed-to-flac`.
+- **Polling:** the last 2 days every `--poll-seconds` (120); the last 8 every 15th poll, for
+  addenda. After a restart it skips 5-min windows already on S3.
+- **Retention:** 30 days, by a lifecycle rule on the bucket's `flac/` prefix; the service only
+  uploads.
+- **Deploy:** `feed/` holds a slim image (no pbp or Prefect), run as one ECS service. Logs go to
+  CloudWatch: a `poll N:` line each poll, `wrote` per FLAC, and `ISSUE poll failed` or
+  `unreadable` when the feed itself has a problem.
 
-`stream/` holds a slim image (no pbp or Prefect) and a compose file running four hydrophones:
-`docker compose -f stream/docker-compose.yml up -d`, with the keys in `stream/.env`.
+`ooi-listen` plays a hydrophone in the terminal with ffplay, reading the raw data server
+directly: the newest file, then each later one as it lands, or from `--start`. Each file is
+repaired and laid on a silent 5 min, so gaps stay gaps, and silence plays while the next file
+is awaited. Levels are counts with a per-instrument gain (`--gain-db` to override) and a soft
+limiter (tanh), for listening, not calibrated pressure.
 
 # Hydrophone calibrations
 

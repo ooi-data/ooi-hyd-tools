@@ -21,6 +21,7 @@ dependencies = [
     "numpy<2",
     "soundfile==0.12.1",
     "fsspec>2024.10.0",
+    "aiohttp", # fsspec http: listing the raw data server
     "tqdm>=4.67.1",
     "loguru>0.6.0",
     "click>=7",
@@ -54,9 +55,9 @@ event-audio = "ooi_hyd_tools.events:extract_event"
 cal-to-nc = "ooi_hyd_tools.cal_to_nc:cli"
 check-flac = "ooi_hyd_tools.check:check_flac"
 mseed-to-flac = "ooi_hyd_tools.mseed_to_flac:cli"
+flac-feed = "ooi_hyd_tools.flac_feed:cli"
 day-rollup = "ooi_hyd_tools.day_rollup:cli"
-ooi-stream = "ooi_hyd_tools.stream:stream"
-ooi-listen = "ooi_hyd_tools.stream:listen"
+ooi-listen = "ooi_hyd_tools.listen:listen"
 
 [tool.hatch.build.targets.wheel]
 packages = ["ooi_hyd_tools"]
