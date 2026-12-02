@@ -26,6 +26,8 @@ Longer notes live in [`docs/`](docs/):
   calibration offset came from.
 - [**data-access.md**](docs/data-access.md) - S3 layout of the live FLAC feed, how to read it, timing
   and coverage. Written for external users; safe to hand out.
+- [**orcasound-flac-feed.md**](docs/orcasound-flac-feed.md) - the near-real-time FLAC feed for
+  Orcasound: layout, audio format, how files arrive and how to poll for them. Safe to hand out.
 - [**upstream-repair.md**](docs/upstream-repair.md) - what applying the jitter and gap repair at
   ingest, in the OOI ORB driver that writes the mseed, would take.
 - [**production_mseed_to_flac_conversion.md**](docs/production_mseed_to_flac_conversion.md) -
@@ -343,7 +345,7 @@ Orcasound and other near-real-time users, until CI produces FLAC itself.
   `CE02SHBP/LJ01D/HYDBBA106/YYYY/MM/DD/[addendum/]OO-HYEA2--YDH-<start>.flac`. A reader
   switches between this and `https://rawdata.oceanobservatories.org/files` by its root URL.
 - **Conversion:** `mseed_to_flac.convert_file`, so names and contents match `mseed-to-flac`.
-- **Polling:** the last 2 days every `--poll-seconds` (120); the last 8 every 15th poll, for
+- **Polling:** the last 2 days every `--poll-seconds` (30); the last 8 every 60th poll (~30 min), for
   addenda. After a restart it skips 5-min windows already on S3.
 - **Retention:** 30 days, by a lifecycle rule on the bucket's `flac/` prefix; the service only
   uploads.

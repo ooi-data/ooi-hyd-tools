@@ -26,9 +26,9 @@ from ooi_hyd_tools.repair import own_files
 from ooi_hyd_tools.utils import get_s3_kwargs, select_logger
 
 RAW = "https://rawdata.oceanobservatories.org/files"
-RECENT_DAYS = 2  # main files land minutes to hours after recording
+RECENT_DAYS = 2  # day-folder files land 1-2 min after their 5 min ends
 SWEEP_DAYS = 8  # addenda land up to ~7 days late
-SWEEP_EVERY = 15  # polls between sweeps
+SWEEP_EVERY = 60  # polls between sweeps: ~30 min at the default 30 s poll
 MAX_TRIES = 3  # polls a file may fail to read before it's given up
 
 
@@ -71,7 +71,7 @@ def publish(url, refdes, out, target):
 @click.command()
 @click.option("--hyd-refdes", required=True, multiple=True, help="e.g. CE02SHBP-LJ01D-11-HYDBBA106; repeat for more.")
 @click.option("--dest", default="s3://ooi-hmb-data/flac", show_default=True, help="Where the FLAC go; a local folder for testing.")
-@click.option("--poll-seconds", default=120, show_default=True)
+@click.option("--poll-seconds", default=30, show_default=True)
 def cli(hyd_refdes, dest, poll_seconds):
     """Convert each new mseed on the raw data server to FLAC and upload it, forever."""
     logger = select_logger()
