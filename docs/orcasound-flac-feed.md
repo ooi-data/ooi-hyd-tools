@@ -105,14 +105,13 @@ for p in new_files(seen):
     seen.add(p)
 ```
 
-The same code reads the raw data server once CI writes FLAC there. That server's listings
+The same code will work with the raw data server once CI writes FLAC there. That server's listings
 return links in the form `.../addendum/./OO-...flac`, which open fine.
 
 ## Status and contact
 
 The feed runs as a single service at OOI RCA, with alarms if it stops, fails, or publishes
-nothing for 36 h. A 36 h silence is more often OOI's data path or a Navy diversion than the
-feed itself. For questions, more instruments, or problems, contact the OOI RCA data team or
+nothing for 36 h. For questions, more instruments, or problems, contact the OOI RCA data team or
 open an issue at <https://github.com/ooi-data/ooi-hyd-tools>.
 
 For reading the files in general, including converting counts to pressure, see
