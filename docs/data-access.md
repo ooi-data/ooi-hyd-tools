@@ -17,9 +17,9 @@ for `https://rawdata.oceanobservatories.org/files` gives the matching mseed fold
 reader written against one works against the other.
 
 - **Retention:** the last 30 days. Older files are deleted automatically.
-- **Latency:** a file appears within a minute of its mseed reaching the raw data server. How
-  long that takes is up to OOI's data pipeline: normally minutes, but up to a day or more when
-  data is routed through `addendum/`, which can also fill in older days for up to a week.
+- **Latency:** files in the day folder arrive in order, 7–8 minutes after their 5 minutes
+  begin (8:40 at most), so a reader 10 minutes behind real time sees all of them. Data that
+  reached shore late goes to `addendum/` instead, ~17 h to ~7 days behind and out of order.
 - **Instruments:** currently `CE02SHBP-LJ01D-11-HYDBBA106`, Oregon Shelf, 80 m (station
   `HYEA2`).
 

@@ -349,17 +349,8 @@ Orcasound and other near-real-time users, until CI produces FLAC itself.
   addenda. After a restart it skips 5-min windows already on S3.
 - **Retention:** 30 days, by a lifecycle rule on the bucket's `flac/` prefix; the service only
   uploads.
-- **Deploy:** `feed/` holds a slim image (no pbp or Prefect), pushed to
-  `public.ecr.aws/p0l4c7i2/ooi-hyd-feed:latest` and run as service `flac-feed-hydbba106` on
-  Fargate Spot in cluster `ooi-hyd-feed` (us-west-2), with an upload-only role on `flac/`. To
-  ship a change, push the image, then
-  `aws ecs update-service --cluster ooi-hyd-feed --service flac-feed-hydbba106 --force-new-deployment`.
-- **Logs:** CloudWatch `/ecs/ooi-hyd-feed`, kept 90 days: a `poll N:` line each poll, `wrote` per
-  FLAC, and `ISSUE poll failed` or `unreadable` when the feed itself has a problem.
-  `aws logs filter-log-events --log-group-name /ecs/ooi-hyd-feed --filter-pattern '"ISSUE poll"'`
-- **Alarms** (SNS `ooi-hyd-feed-alerts`): nothing logged for 30 min (down or hung); 5+ failed
-  polls in an hour; no FLAC for 36 h (CI not delivering, or the feed failing); over 50 GB a day
-  downloaded from `flac/`.
+- **Deploy:** one ECS service on Fargate Spot, logging to CloudWatch with alarms by email.
+  Shipping changes, checking on it and rebuilding: [feed/README.md](feed/README.md).
 
 `ooi-listen` plays a hydrophone in the terminal with ffplay, reading the raw data server
 directly: the newest file, then each later one as it lands, or from `--start`. Each file is

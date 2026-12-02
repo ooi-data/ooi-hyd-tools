@@ -1,0 +1,19 @@
+{
+  "family": "ooi-hyd-feed",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "512",
+  "memory": "1024",
+  "runtimePlatform": {"cpuArchitecture": "X86_64", "operatingSystemFamily": "LINUX"},
+  "executionRoleArn": "arn:aws:iam::688122822031:role/PrefectEcsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::688122822031:role/ooi-hyd-feed-task",
+  "containerDefinitions": [{
+    "name": "flac-feed",
+    "image": "public.ecr.aws/p0l4c7i2/ooi-hyd-feed:latest",
+    "essential": true,
+    "command": ["--hyd-refdes", "CE02SHBP-LJ01D-11-HYDBBA106", "--dest", "s3://ooi-hmb-data/flac"],
+    "environment": [{"name": "PYTHONUNBUFFERED", "value": "1"}],
+    "logConfiguration": {"logDriver": "awslogs", "options": {
+      "awslogs-group": "/ecs/ooi-hyd-feed", "awslogs-region": "us-west-2", "awslogs-stream-prefix": "feed"}}
+  }]
+}

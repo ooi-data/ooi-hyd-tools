@@ -48,8 +48,9 @@ exactly at its name's time.
 
 **Timing.** Files land in one of two folders:
 
-- **Day folder:** the normal path. A file reaches the raw data server 1–2 minutes after its 5
-  minutes end, and S3 within a minute of that (~20 s typical), in order.
+- **Day folder:** the normal path, in order. Counting from the start of a file's 5 minutes, it
+  reaches the raw data server at 6:15–8:00 (7:00 typical) and S3 20–40 s later, so
+  8:40 behind real-time at the latest.
 - **`addendum/`:** data that reached shore late, anywhere from ~17 h to ~7 days behind, out of
   order. When OOI's live path is down, everything comes this way, for days at a time.
 
